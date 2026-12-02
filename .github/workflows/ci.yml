@@ -284,6 +284,77 @@ jobs:
       - name: Run
         run: ./build_fc/fetchcontent_test
 
+  regression:
+    name: regression (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      CMAKE_GENERATOR: Ninja
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: pr
+          fetch-depth: 2
+
+      - name: Restore real-data subset
+        id: data-cache
+        uses: actions/cache@v4
+        with:
+          path: build-regression/data/mxbai_100k.bin
+          key: regression-data-${{ hashFiles('pr/benchmarks/regression/mxbai_100k.bin.sha256') }}
+
+      - name: Download real-data subset
+        if: steps.data-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build-regression/data
+          curl -L --fail --retry 3 -o build-regression/data/mxbai_100k.bin \
+            "https://huggingface.co/datasets/lkuffo/mxbai-1024-100k/resolve/22c94597267eff0b489d1bf098ca5a976fbbcc40/mxbai-1024-100k.bin"
+          cd build-regression/data
+          sha256sum -c "$GITHUB_WORKSPACE/pr/benchmarks/regression/mxbai_100k.bin.sha256"
+
+      - name: Check out the base
+        if: github.event_name == 'pull_request'
+        run: git -C pr worktree add --detach ../base HEAD^1
+
+      - name: Install dependencies
+        if: github.event_name == 'pull_request'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 cmake ninja-build
+
+      - name: Check the override label
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels" --jq '.[].name')
+          if grep -qx perf-regression-accepted <<< "$labels"; then
+            echo "REGRESSION_ARGS=--no-fail" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run regression benchmarks
+        if: github.event_name == 'pull_request'
+        run: |
+          pr/benchmarks/regression/run.sh base \
+            --summary "$GITHUB_STEP_SUMMARY" --json build-regression/results.json $REGRESSION_ARGS
+
+      - name: Upload results
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ matrix.os }}
+          path: build-regression/results.json
+          if-no-files-found: ignore
+
   ci-pass:
     # Gate job: require this single job in branch protection settings
     runs-on: ubuntu-latest
@@ -299,6 +370,7 @@ jobs:
       - sanitizers-asan-ubsan
       - sanitizers-tsan
       - fetchcontent
+      - regression
     steps:
       - name: Check all jobs passed
         run: |

@@ -48,6 +48,7 @@ Thumbs.db
 build/
 build-test/
 build-release/
+build-regression/
 .cache/
 cmake-build-*/
 out/

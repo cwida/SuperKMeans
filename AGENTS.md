@@ -35,6 +35,7 @@ efficient. Papers: **ADSampling** https://dl.acm.org/doi/pdf/10.1145/3589282 (al
 | `include/superkmeans/quantizers/` | `f32`/`sq8`/`lvq4`/`rabitq` + `quantizer.h`, `sq_common.h` |
 | `include/superkmeans/pdx/` | PDX layout + `utils.h` |
 | `benchmarks/` | Benchmarks; base example `ad_hoc_superkmeans.cpp` |
+| `benchmarks/regression/` | CI perf-regression harness (PR vs base runtimes); see BENCHMARKING.md |
 | `examples/` | `simple_clustering.{cpp,py}`, `hdf5_clustering.py` |
 | `python/` | Bindings (`bindings/bindings.cpp`, `superkmeans/__init__.py`); `python/README.md` |
 | `tests/` | GoogleTest C++; `python/tests/` for bindings |
@@ -142,6 +143,8 @@ Performance-critical — weigh every copy/allocation.
   e-means); add tests (see Testing).
 - **Add a benchmark** — register the target with `skmeans_add_benchmark(<name>.out <source>)` in
   `benchmarks/CMakeLists.txt` (`skmeans_add_faiss_benchmark` for FAISS-linked ones).
+- **Add a regression benchmark** — a row in `BENCHMARKS` (`benchmarks/regression/regression_benchmarks.cpp`):
+  fixed work (`early_termination = false`, pinned iterations).
 
 ## Testing
 
@@ -149,6 +152,9 @@ Performance-critical — weigh every copy/allocation.
   `-DSKMEANS_COMPILE_TESTS=ON`, run via `ctest`. Executor backends: `tests/test_executor.cpp`.
 - CI (`.github/workflows/ci.yml`) also runs the tests with the `openmp`/`serial` executors and the
   `blas` GEMM, on Windows MSVC, on macOS (Accelerate) and as Wasm under Node.
+- The required `regression` CI job builds `benchmarks/regression/` against the PR and its base on
+  x86 and ARM runners, and fails on a > 10% geomean slowdown; a maintainer accepts one with the
+  `perf-regression-accepted` label and a re-run. Locally: `benchmarks/regression/run.sh <main-checkout>`.
 - Quantized tests are **typed tests** (`TYPED_TEST_SUITE` + `TYPED_TEST`) over a
   `skmeans::QuantizationTag<...>` type list; the scheme is `TypeParam::value` and
   `SuperKMeans<TypeParam::value>` is constructed directly. Shared integration/pruning tests live
