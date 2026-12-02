@@ -153,8 +153,10 @@ Performance-critical — weigh every copy/allocation.
 - CI (`.github/workflows/ci.yml`) also runs the tests with the `openmp`/`serial` executors and the
   `blas` GEMM, on Windows MSVC, on macOS (Accelerate) and as Wasm under Node.
 - The required `regression` CI job builds `benchmarks/regression/` against the PR and its base on
-  x86 and ARM runners, and fails on a > 10% geomean slowdown; a maintainer accepts one with the
-  `perf-regression-accepted` label and a re-run. Locally: `benchmarks/regression/run.sh <main-checkout>`.
+  x86 (native, and AVX2 via `SKMEANS_PORTABLE=ON` as in the wheels) and ARM runners, and fails when
+  the geomean slows down by more than 10%; a maintainer accepts one with the `perf-regression-accepted`
+  label and a re-run. Locally: `benchmarks/regression/run.sh <main-checkout>` (extra CMake flags via
+  `REGRESSION_CMAKE_ARGS`).
 - Quantized tests are **typed tests** (`TYPED_TEST_SUITE` + `TYPED_TEST`) over a
   `skmeans::QuantizationTag<...>` type list; the scheme is `TypeParam::value` and
   `SuperKMeans<TypeParam::value>` is constructed directly. Shared integration/pruning tests live

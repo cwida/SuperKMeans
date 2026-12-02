@@ -285,7 +285,7 @@ jobs:
         run: ./build_fc/fetchcontent_test
 
   regression:
-    name: regression (${{ matrix.os }})
+    name: regression (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -294,11 +294,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - name: x86-native
+            os: ubuntu-24.04
+          - name: x86-avx2
+            os: ubuntu-24.04
+            cmake-args: -DSKMEANS_PORTABLE=ON
+          - name: arm-native
+            os: ubuntu-24.04-arm
     env:
       CC: clang-18
       CXX: clang++-18
       CMAKE_GENERATOR: Ninja
+      REGRESSION_CMAKE_ARGS: ${{ matrix.cmake-args }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -351,7 +359,7 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: regression-${{ matrix.os }}
+          name: regression-${{ matrix.name }}
           path: build-regression/results.json
           if-no-files-found: ignore
 

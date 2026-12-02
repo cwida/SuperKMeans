@@ -15,10 +15,11 @@ shift
 BUILD_DIR=${REGRESSION_BUILD_DIR:-build-regression}
 DATA_DIR=${REGRESSION_DATA_DIR:-$BUILD_DIR/data}
 PYTHON=${PYTHON:-python3}
+CMAKE_ARGS=${REGRESSION_CMAKE_ARGS:-}
 
 build() {
     cmake -S "$SCRIPT_DIR" -B "$BUILD_DIR/$1" -Wno-dev -DCMAKE_BUILD_TYPE=Release \
-        -DSUPERKMEANS_SOURCE_DIR="$2" -DSKMEANS_SKIP_FFTW=ON &&
+        -DSUPERKMEANS_SOURCE_DIR="$2" -DSKMEANS_SKIP_FFTW=ON $CMAKE_ARGS &&
         cmake --build "$BUILD_DIR/$1" --parallel
 }
 
