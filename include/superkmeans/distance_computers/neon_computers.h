@@ -293,10 +293,8 @@ class SIMDUtilsComputer<Quantization::f32> {
             vec = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vec), mask));
             vst1q_f32(out + j, vec);
         }
-        auto data_bits = reinterpret_cast<const uint32_t*>(data);
-        auto out_bits = reinterpret_cast<uint32_t*>(out);
         for (; j < d; ++j) {
-            out_bits[j] = data_bits[j] ^ masks[j];
+            out[j] = BitCast<float>(BitCast<uint32_t>(data[j]) ^ masks[j]);
         }
     }
 
@@ -918,6 +916,89 @@ class SIMDLVQ4Codec {
         for (; b < nibble_bytes; ++b) {
             x[2 * b] = scale * static_cast<float>(code[b] & 0x0F) + bias;
             x[2 * b + 1] = scale * static_cast<float>(code[b] >> 4) + bias;
+        }
+    }
+};
+
+class SIMDFhtComputer {
+  public:
+    static void Hadamard(float* block, const size_t length, const float scale) {
+        for (size_t i = 0; i < length; i += 16) {
+            float* v = block + i;
+            float32x4_t a = LaneStages(vld1q_f32(v));
+            float32x4_t b = LaneStages(vld1q_f32(v + 4));
+            float32x4_t c = LaneStages(vld1q_f32(v + 8));
+            float32x4_t d = LaneStages(vld1q_f32(v + 12));
+            Butterfly(a, b);
+            Butterfly(c, d);
+            Butterfly(a, c);
+            Butterfly(b, d);
+            vst1q_f32(v, a);
+            vst1q_f32(v + 4, b);
+            vst1q_f32(v + 8, c);
+            vst1q_f32(v + 12, d);
+        }
+        size_t half = 16;
+        for (; half * 4 < length; half *= 4) {
+            TwoStages<false>(block, length, half, scale);
+        }
+        if (half * 2 < length) {
+            TwoStages<true>(block, length, half, scale);
+        } else {
+            LastStage(block, half, scale);
+        }
+    }
+
+    constexpr static auto GatherFlip = ScalarFhtComputer::GatherFlip;
+
+  private:
+    SKM_ALWAYS_INLINE static float32x4_t LaneStages(const float32x4_t x) {
+        const float32x4_t evens = vuzp1q_f32(x, x);
+        const float32x4_t odds = vuzp2q_f32(x, x);
+        const float32x4_t y = vzip1q_f32(vaddq_f32(evens, odds), vsubq_f32(evens, odds));
+        const float32x2_t lo = vget_low_f32(y);
+        const float32x2_t hi = vget_high_f32(y);
+        return vcombine_f32(vadd_f32(lo, hi), vsub_f32(lo, hi));
+    }
+
+    SKM_ALWAYS_INLINE static void Butterfly(float32x4_t& a, float32x4_t& b) {
+        const float32x4_t sum = vaddq_f32(a, b);
+        b = vsubq_f32(a, b);
+        a = sum;
+    }
+
+    template <bool SCALE>
+    static void TwoStages(float* block, const size_t length, const size_t half, const float scale) {
+        for (size_t base = 0; base < length; base += 4 * half) {
+            for (size_t j = base; j < base + half; j += 4) {
+                float32x4_t x0 = vld1q_f32(block + j);
+                float32x4_t x1 = vld1q_f32(block + j + half);
+                float32x4_t x2 = vld1q_f32(block + j + 2 * half);
+                float32x4_t x3 = vld1q_f32(block + j + 3 * half);
+                Butterfly(x0, x1);
+                Butterfly(x2, x3);
+                Butterfly(x0, x2);
+                Butterfly(x1, x3);
+                if constexpr (SCALE) {
+                    x0 = vmulq_n_f32(x0, scale);
+                    x1 = vmulq_n_f32(x1, scale);
+                    x2 = vmulq_n_f32(x2, scale);
+                    x3 = vmulq_n_f32(x3, scale);
+                }
+                vst1q_f32(block + j, x0);
+                vst1q_f32(block + j + half, x1);
+                vst1q_f32(block + j + 2 * half, x2);
+                vst1q_f32(block + j + 3 * half, x3);
+            }
+        }
+    }
+
+    static void LastStage(float* block, const size_t half, const float scale) {
+        for (size_t j = 0; j < half; j += 4) {
+            const float32x4_t a = vld1q_f32(block + j);
+            const float32x4_t c = vld1q_f32(block + j + half);
+            vst1q_f32(block + j, vmulq_n_f32(vaddq_f32(a, c), scale));
+            vst1q_f32(block + j + half, vmulq_n_f32(vsubq_f32(a, c), scale));
         }
     }
 };

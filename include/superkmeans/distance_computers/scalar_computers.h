@@ -225,11 +225,9 @@ class ScalarUtilsComputer<Quantization::f32> {
      * @param d Number of dimensions
      */
     static void FlipSign(const data_t* data, data_t* out, const uint32_t* masks, size_t d) {
-        auto data_bits = reinterpret_cast<const uint32_t*>(data);
-        auto out_bits = reinterpret_cast<uint32_t*>(out);
         SKM_VECTORIZE_LOOP
         for (size_t j = 0; j < d; ++j) {
-            out_bits[j] = data_bits[j] ^ masks[j];
+            out[j] = BitCast<float>(BitCast<uint32_t>(data[j]) ^ masks[j]);
         }
     }
 
@@ -558,6 +556,68 @@ class ScalarLVQ4Codec {
         for (size_t b = 0; b < nibble_bytes; ++b) {
             x[2 * b] = scale * static_cast<float>(code[b] & 0x0F) + bias;
             x[2 * b + 1] = scale * static_cast<float>(code[b] >> 4) + bias;
+        }
+    }
+};
+
+class ScalarFhtComputer {
+  public:
+    /**
+     * @brief Walsh-Hadamard transform of a block of at least 32, scaled by scale. The first three
+     * stages run as an 8-point network and the last applies the scale, so the compiler vectorizes.
+     */
+    static void Hadamard(float* block, const size_t length, const float scale) {
+        for (size_t i = 0; i < length; i += 8) {
+            float* v = block + i;
+            const float a0 = v[0] + v[1], a1 = v[0] - v[1];
+            const float a2 = v[2] + v[3], a3 = v[2] - v[3];
+            const float a4 = v[4] + v[5], a5 = v[4] - v[5];
+            const float a6 = v[6] + v[7], a7 = v[6] - v[7];
+            const float b0 = a0 + a2, b2 = a0 - a2, b1 = a1 + a3, b3 = a1 - a3;
+            const float b4 = a4 + a6, b6 = a4 - a6, b5 = a5 + a7, b7 = a5 - a7;
+            v[0] = b0 + b4;
+            v[4] = b0 - b4;
+            v[1] = b1 + b5;
+            v[5] = b1 - b5;
+            v[2] = b2 + b6;
+            v[6] = b2 - b6;
+            v[3] = b3 + b7;
+            v[7] = b3 - b7;
+        }
+        size_t half = 8;
+        for (; half * 2 < length; half *= 2) {
+            for (size_t i = 0; i < length; i += 2 * half) {
+                float* SKM_RESTRICT lo = block + i;
+                float* SKM_RESTRICT hi = block + i + half;
+                SKM_VECTORIZE_LOOP
+                for (size_t j = 0; j < half; ++j) {
+                    const float a = lo[j];
+                    const float c = hi[j];
+                    lo[j] = a + c;
+                    hi[j] = a - c;
+                }
+            }
+        }
+        float* SKM_RESTRICT lo = block;
+        float* SKM_RESTRICT hi = block + half;
+        SKM_VECTORIZE_LOOP
+        for (size_t j = 0; j < half; ++j) {
+            const float a = lo[j];
+            const float c = hi[j];
+            lo[j] = (a + c) * scale;
+            hi[j] = (a - c) * scale;
+        }
+    }
+
+    static void GatherFlip(
+        const float* SKM_RESTRICT in,
+        float* SKM_RESTRICT out,
+        const uint32_t* index,
+        const uint32_t* masks,
+        const size_t d
+    ) {
+        for (size_t j = 0; j < d; ++j) {
+            out[j] = BitCast<float>(BitCast<uint32_t>(in[index[j]]) ^ masks[j]);
         }
     }
 };

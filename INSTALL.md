@@ -23,7 +23,6 @@ CMake options:
 - `-DSKMEANS_MARCH`: `-march` value to use during SuperKMeans compilation (default=`native`).
 - `-DSKMEANS_EXECUTOR`: the thread pool behind the parallel loops: `forkunion` (default), `openmp` or `serial`. You can also pass your own pool through `SuperKMeansConfig::executor`.
 - `-DSKMEANS_GEMM`: the matrix multiplication backend: `auto` (default: Apple Accelerate on macOS, Eigen elsewhere), `eigen`, `accelerate` or `blas` (see [Using an external BLAS](#using-an-external-blas-optional)).
-- `-DSKMEANS_SKIP_FFTW`: don't look for FFTW (optional; used for the rotation when found).
 
 ## From source
 

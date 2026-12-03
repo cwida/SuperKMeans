@@ -64,7 +64,6 @@ cmake.args = [
 
 [tool.scikit-build.cmake.define]
 SKMEANS_PORTABLE = {env = "SKMEANS_PORTABLE", default = "OFF"}
-SKMEANS_SKIP_FFTW = {env = "SKMEANS_SKIP_FFTW", default = "OFF"}
 
 [tool.cibuildwheel]
 build = "cp39-* cp310-* cp311-* cp312-* cp313-*"
@@ -76,11 +75,11 @@ test-command = "pytest {project}/python/tests -v"
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 archs = ["auto64"]
-environment = { SKMEANS_PORTABLE="ON", SKMEANS_SKIP_FFTW="ON" }
+environment = { SKMEANS_PORTABLE="ON" }
 
 [tool.cibuildwheel.macos]
 archs = ["auto"]
-environment = { CC="clang", CXX="clang++", SKMEANS_PORTABLE="ON", SKMEANS_SKIP_FFTW="ON" }
+environment = { CC="clang", CXX="clang++", SKMEANS_PORTABLE="ON" }
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]

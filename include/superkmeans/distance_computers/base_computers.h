@@ -135,4 +135,16 @@ class LVQ4Codec {
     constexpr static auto DecodeOne = codec::DecodeOne;
 };
 
+class FhtComputer {
+#if !defined(__ARM_NEON) && !defined(__AVX2__) && !defined(__AVX512F__)
+    using computer = ScalarFhtComputer;
+#else
+    using computer = SIMDFhtComputer;
+#endif
+
+  public:
+    constexpr static auto Hadamard = computer::Hadamard;
+    constexpr static auto GatherFlip = computer::GatherFlip;
+};
+
 } // namespace skmeans

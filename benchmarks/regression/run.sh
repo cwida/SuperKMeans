@@ -19,7 +19,7 @@ CMAKE_ARGS=${REGRESSION_CMAKE_ARGS:-}
 
 build() {
     cmake -S "$SCRIPT_DIR" -B "$BUILD_DIR/$1" -Wno-dev -DCMAKE_BUILD_TYPE=Release \
-        -DSUPERKMEANS_SOURCE_DIR="$2" -DSKMEANS_SKIP_FFTW=ON $CMAKE_ARGS &&
+        -DSUPERKMEANS_SOURCE_DIR="$2" $CMAKE_ARGS &&
         cmake --build "$BUILD_DIR/$1" --parallel
 }
 

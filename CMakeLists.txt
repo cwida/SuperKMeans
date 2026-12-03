@@ -14,7 +14,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # ── Options ──
 set(SKMEANS_PORTABLE OFF CACHE BOOL "Use portable SIMD flags instead of -march=native (for wheel builds)")
 set(SKMEANS_MARCH "native" CACHE STRING "Target architecture for -march (e.g. native, haswell, znver4). Empty string disables -march.")
-set(SKMEANS_SKIP_FFTW OFF CACHE BOOL "Skip FFTW dependency entirely")
 set(SKMEANS_ENABLE_GPU OFF CACHE BOOL "Whether to use the GPU-based implementation of SuperKMeans")
 set(SKMEANS_COMPILE_TESTS OFF CACHE BOOL "Whether to compile tests")
 set(SKMEANS_COMPILE_BENCHMARKS OFF CACHE BOOL "Whether to compile benchmarks")
@@ -57,7 +56,6 @@ message(STATUS "CXX flags: ${CMAKE_CXX_FLAGS}")
 message(STATUS "CXX flags (Release): ${CMAKE_CXX_FLAGS_RELEASE}")
 
 # ── CMake modules ──
-set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(FetchContent)
 include(CheckCXXCompilerFlag)
 include(CMakePrintHelpers)
@@ -155,21 +153,6 @@ else()
     endif()
 endif()
 message(STATUS "GEMM backend: ${_SKMEANS_GEMM}")
-
-# ── FFTW (optional) ──
-if(NOT SKMEANS_SKIP_FFTW)
-    find_package(FFTW QUIET)
-    if(FFTW_FLOAT_LIB_FOUND)
-        message(STATUS "FFTW (+float capabilities) found: ${FFTW_INCLUDE_DIRS}")
-        list(APPEND _SKMEANS_COMPILE_DEFS HAS_FFTW)
-        list(APPEND _SKMEANS_LINK_LIBS ${FFTW_FLOAT_LIB})
-        list(APPEND _SKMEANS_INCLUDE_DIRS ${FFTW_INCLUDE_DIRS})
-    else()
-        message(STATUS "FFTW (+float capabilities) not found")
-    endif()
-else()
-    message(STATUS "FFTW skipped (SKMEANS_SKIP_FFTW=ON)")
-endif()
 
 # ── GPU ──
 if(SKMEANS_ENABLE_GPU)
