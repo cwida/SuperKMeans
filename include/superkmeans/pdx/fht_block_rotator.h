@@ -1,9 +1,11 @@
 #pragma once
 
 #include "superkmeans/common.h"
+#include "superkmeans/distance_computers/base_computers.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -76,6 +78,12 @@ class FhtBlockRotator {
                 flip_masks[k + bit] = ((byte >> bit) & 1u) != 0 ? 0x80000000u : 0u;
             }
         }
+        unrotate_masks.resize(flip_masks.size());
+        for (size_t round = 0; round < FHT_BLOCK_ROUNDS; ++round) {
+            for (uint32_t j = 0; j < num_dimensions; ++j) {
+                unrotate_masks[round * num_dimensions + j] = FlipMasks(round)[scatter_index[j]];
+            }
+        }
     }
 
     /**
@@ -86,23 +94,19 @@ class FhtBlockRotator {
      * @param n Number of vectors
      */
     void Rotate(const float* vectors, float* out_buffer, const size_t n) const {
-        std::vector<float> scratch(num_dimensions);
+        std::unique_ptr<float[]> scratch(new float[num_dimensions]);
         for (size_t i = 0; i < n; ++i) {
             float* current = out_buffer + i * num_dimensions;
-            float* other = scratch.data();
-            const float* in = vectors + i * num_dimensions;
-            const uint32_t* first_masks = FlipMasks(0);
-            for (uint32_t j = 0; j < num_dimensions; ++j) {
-                current[j] = FlipBits(in[j], first_masks[j]);
-            }
+            float* other = scratch.get();
+            UtilsComputer<Quantization::f32>::FlipSign(
+                vectors + i * num_dimensions, current, FlipMasks(0), num_dimensions
+            );
             for (size_t round = 0; round < FHT_BLOCK_ROUNDS; ++round) {
                 TransformBlocks(current);
                 if (round + 1 < FHT_BLOCK_ROUNDS) {
-                    // Gather with the next round's sign flip
-                    const uint32_t* masks = FlipMasks(round + 1);
-                    for (uint32_t j = 0; j < num_dimensions; ++j) {
-                        other[j] = FlipBits(current[gather_index[j]], masks[j]);
-                    }
+                    FhtComputer::GatherFlip(
+                        current, other, gather_index.data(), FlipMasks(round + 1), num_dimensions
+                    );
                     std::swap(current, other);
                 }
             }
@@ -118,10 +122,10 @@ class FhtBlockRotator {
      * @param n Number of vectors
      */
     void Unrotate(const float* rotated_vectors, float* out_buffer, const size_t n) const {
-        std::vector<float> scratch(num_dimensions);
+        std::unique_ptr<float[]> scratch(new float[num_dimensions]);
         for (size_t i = 0; i < n; ++i) {
             float* current = out_buffer + i * num_dimensions;
-            float* other = scratch.data();
+            float* other = scratch.get();
             if (current != rotated_vectors + i * num_dimensions) {
                 std::memcpy(
                     current, rotated_vectors + i * num_dimensions, num_dimensions * sizeof(float)
@@ -130,19 +134,15 @@ class FhtBlockRotator {
             for (size_t round = FHT_BLOCK_ROUNDS; round-- > 0;) {
                 TransformBlocks(current);
                 if (round > 0) {
-                    // Undo the round's sign flip, then the gather before it
-                    const uint32_t* masks = FlipMasks(round);
-                    for (uint32_t j = 0; j < num_dimensions; ++j) {
-                        const uint32_t source = scatter_index[j];
-                        other[j] = FlipBits(current[source], masks[source]);
-                    }
+                    FhtComputer::GatherFlip(
+                        current, other, scatter_index.data(), UnrotateMasks(round), num_dimensions
+                    );
                     std::swap(current, other);
                 }
             }
-            const uint32_t* first_masks = FlipMasks(0);
-            for (uint32_t j = 0; j < num_dimensions; ++j) {
-                current[j] = FlipBits(current[j], first_masks[j]);
-            }
+            UtilsComputer<Quantization::f32>::FlipSign(
+                current, current, FlipMasks(0), num_dimensions
+            );
         }
     }
 
@@ -153,19 +153,14 @@ class FhtBlockRotator {
     std::vector<uint32_t> gather_index;  // (i * stride) mod num_dimensions
     std::vector<uint32_t> scatter_index; // Inverse of gather_index
     std::vector<uint32_t> flip_masks;    // FHT_BLOCK_ROUNDS × num_dimensions sign masks
+    std::vector<uint32_t> unrotate_masks;
 
     const uint32_t* FlipMasks(const size_t round) const {
         return flip_masks.data() + round * num_dimensions;
     }
 
-    // memcpy rather than UtilsComputer::FlipSign, whose scalar version type-puns through uint32_t*
-    static float FlipBits(const float value, const uint32_t mask) {
-        uint32_t bits;
-        std::memcpy(&bits, &value, sizeof(bits));
-        bits ^= mask;
-        float flipped;
-        std::memcpy(&flipped, &bits, sizeof(flipped));
-        return flipped;
+    const uint32_t* UnrotateMasks(const size_t round) const {
+        return unrotate_masks.data() + round * num_dimensions;
     }
 
     /**
@@ -174,55 +169,8 @@ class FhtBlockRotator {
     void TransformBlocks(float* x) const {
         size_t offset = 0;
         for (size_t b = 0; b < block_sizes.size(); ++b) {
-            Hadamard(x + offset, block_sizes[b], block_scales[b]);
+            FhtComputer::Hadamard(x + offset, block_sizes[b], block_scales[b]);
             offset += block_sizes[b];
-        }
-    }
-
-    /**
-     * @brief Walsh-Hadamard transform of a block of at least 32, scaled by scale. The first three
-     * stages run as an 8-point network and the last applies the scale, so the compiler vectorizes.
-     */
-    static void Hadamard(float* block, const size_t length, const float scale) {
-        for (size_t i = 0; i < length; i += 8) {
-            float* v = block + i;
-            const float a0 = v[0] + v[1], a1 = v[0] - v[1];
-            const float a2 = v[2] + v[3], a3 = v[2] - v[3];
-            const float a4 = v[4] + v[5], a5 = v[4] - v[5];
-            const float a6 = v[6] + v[7], a7 = v[6] - v[7];
-            const float b0 = a0 + a2, b2 = a0 - a2, b1 = a1 + a3, b3 = a1 - a3;
-            const float b4 = a4 + a6, b6 = a4 - a6, b5 = a5 + a7, b7 = a5 - a7;
-            v[0] = b0 + b4;
-            v[4] = b0 - b4;
-            v[1] = b1 + b5;
-            v[5] = b1 - b5;
-            v[2] = b2 + b6;
-            v[6] = b2 - b6;
-            v[3] = b3 + b7;
-            v[7] = b3 - b7;
-        }
-        size_t half = 8;
-        for (; half * 2 < length; half *= 2) {
-            for (size_t i = 0; i < length; i += 2 * half) {
-                float* SKM_RESTRICT lo = block + i;
-                float* SKM_RESTRICT hi = block + i + half;
-                SKM_VECTORIZE_LOOP
-                for (size_t j = 0; j < half; ++j) {
-                    const float a = lo[j];
-                    const float c = hi[j];
-                    lo[j] = a + c;
-                    hi[j] = a - c;
-                }
-            }
-        }
-        float* SKM_RESTRICT lo = block;
-        float* SKM_RESTRICT hi = block + half;
-        SKM_VECTORIZE_LOOP
-        for (size_t j = 0; j < half; ++j) {
-            const float a = lo[j];
-            const float c = hi[j];
-            lo[j] = (a + c) * scale;
-            hi[j] = (a - c) * scale;
         }
     }
 };

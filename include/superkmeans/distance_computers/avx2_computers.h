@@ -1037,4 +1037,102 @@ class SIMDLVQ4Codec {
     }
 };
 
+class SIMDFhtComputer {
+  public:
+    static void Hadamard(float* block, const size_t length, const float scale) {
+        for (size_t i = 0; i < length; i += 16) {
+            float* v = block + i;
+            __m256 a = LaneStages(_mm256_loadu_ps(v));
+            __m256 b = LaneStages(_mm256_loadu_ps(v + 8));
+            Butterfly(a, b);
+            _mm256_storeu_ps(v, a);
+            _mm256_storeu_ps(v + 8, b);
+        }
+        size_t half = 16;
+        for (; half * 4 < length; half *= 4) {
+            TwoStages<false>(block, length, half, scale);
+        }
+        if (half * 2 < length) {
+            TwoStages<true>(block, length, half, scale);
+        } else {
+            LastStage(block, half, scale);
+        }
+    }
+
+    static void GatherFlip(
+        const float* SKM_RESTRICT in,
+        float* SKM_RESTRICT out,
+        const uint32_t* index,
+        const uint32_t* masks,
+        const size_t d
+    ) {
+        size_t j = 0;
+        for (; j + 8 <= d; j += 8) {
+            const __m256i idx = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(index + j));
+            const __m256i mask = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(masks + j));
+            const __m256 values = _mm256_i32gather_ps(in, idx, 4);
+            _mm256_storeu_ps(
+                out + j, _mm256_castsi256_ps(_mm256_xor_si256(_mm256_castps_si256(values), mask))
+            );
+        }
+        ScalarFhtComputer::GatherFlip(in, out + j, index + j, masks + j, d - j);
+    }
+
+  private:
+    SKM_ALWAYS_INLINE static __m256 LaneStages(__m256 x) {
+        __m256 lo = _mm256_shuffle_ps(x, x, _MM_SHUFFLE(2, 2, 0, 0));
+        __m256 hi = _mm256_shuffle_ps(x, x, _MM_SHUFFLE(3, 3, 1, 1));
+        x = _mm256_blend_ps(_mm256_add_ps(lo, hi), _mm256_sub_ps(lo, hi), 0xAA);
+        lo = _mm256_shuffle_ps(x, x, _MM_SHUFFLE(1, 0, 1, 0));
+        hi = _mm256_shuffle_ps(x, x, _MM_SHUFFLE(3, 2, 3, 2));
+        x = _mm256_blend_ps(_mm256_add_ps(lo, hi), _mm256_sub_ps(lo, hi), 0xCC);
+        lo = _mm256_permute2f128_ps(x, x, 0x00);
+        hi = _mm256_permute2f128_ps(x, x, 0x11);
+        return _mm256_blend_ps(_mm256_add_ps(lo, hi), _mm256_sub_ps(lo, hi), 0xF0);
+    }
+
+    SKM_ALWAYS_INLINE static void Butterfly(__m256& a, __m256& b) {
+        const __m256 sum = _mm256_add_ps(a, b);
+        b = _mm256_sub_ps(a, b);
+        a = sum;
+    }
+
+    template <bool SCALE>
+    static void TwoStages(float* block, const size_t length, const size_t half, const float scale) {
+        const __m256 scale_vec = _mm256_set1_ps(scale);
+        for (size_t base = 0; base < length; base += 4 * half) {
+            for (size_t j = base; j < base + half; j += 8) {
+                __m256 x0 = _mm256_loadu_ps(block + j);
+                __m256 x1 = _mm256_loadu_ps(block + j + half);
+                __m256 x2 = _mm256_loadu_ps(block + j + 2 * half);
+                __m256 x3 = _mm256_loadu_ps(block + j + 3 * half);
+                Butterfly(x0, x1);
+                Butterfly(x2, x3);
+                Butterfly(x0, x2);
+                Butterfly(x1, x3);
+                if constexpr (SCALE) {
+                    x0 = _mm256_mul_ps(x0, scale_vec);
+                    x1 = _mm256_mul_ps(x1, scale_vec);
+                    x2 = _mm256_mul_ps(x2, scale_vec);
+                    x3 = _mm256_mul_ps(x3, scale_vec);
+                }
+                _mm256_storeu_ps(block + j, x0);
+                _mm256_storeu_ps(block + j + half, x1);
+                _mm256_storeu_ps(block + j + 2 * half, x2);
+                _mm256_storeu_ps(block + j + 3 * half, x3);
+            }
+        }
+    }
+
+    static void LastStage(float* block, const size_t half, const float scale) {
+        const __m256 scale_vec = _mm256_set1_ps(scale);
+        for (size_t j = 0; j < half; j += 8) {
+            const __m256 a = _mm256_loadu_ps(block + j);
+            const __m256 c = _mm256_loadu_ps(block + j + half);
+            _mm256_storeu_ps(block + j, _mm256_mul_ps(_mm256_add_ps(a, c), scale_vec));
+            _mm256_storeu_ps(block + j + half, _mm256_mul_ps(_mm256_sub_ps(a, c), scale_vec));
+        }
+    }
+};
+
 } // namespace skmeans

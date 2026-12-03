@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -686,6 +688,48 @@ TEST_F(DistanceComputerTest, RabitQ_Codec_SIMD_MatchesScalar) {
                 std::abs(dec_scalar[j] - dec_simd[j]) / std::max(std::abs(dec_scalar[j]), 1e-3f);
             EXPECT_LT(rel, 5e-3f) << "dim " << j;
         }
+    }
+}
+
+// ── FHT kernels vs scalar ──
+
+TEST_F(DistanceComputerTest, Hadamard_SIMD_MatchesScalarBitwise) {
+    std::mt19937 rng(29);
+    std::uniform_real_distribution<float> dist(-3.0f, 3.0f);
+    for (size_t length = 32; length <= 65536; length *= 2) {
+        SCOPED_TRACE("length=" + std::to_string(length));
+        std::vector<float> scalar(length);
+        for (auto& v : scalar)
+            v = dist(rng);
+        std::vector<float> simd(scalar);
+        const float scale = 1.0f / std::sqrt(static_cast<float>(length));
+        skmeans::ScalarFhtComputer::Hadamard(scalar.data(), length, scale);
+        skmeans::FhtComputer::Hadamard(simd.data(), length, scale);
+        EXPECT_EQ(std::memcmp(scalar.data(), simd.data(), length * sizeof(float)), 0);
+    }
+}
+
+TEST_F(DistanceComputerTest, GatherFlip_SIMD_MatchesScalarBitwise) {
+    const std::vector<size_t> dims = {1, 7, 8, 16, 33, 64, 96, 100, 768, 1000, 2048};
+    std::mt19937 rng(31);
+    std::uniform_real_distribution<float> dist(-3.0f, 3.0f);
+    for (size_t d : dims) {
+        SCOPED_TRACE("d=" + std::to_string(d));
+        std::vector<float> in(d);
+        for (auto& v : in)
+            v = dist(rng);
+        std::vector<uint32_t> index(d);
+        std::iota(index.begin(), index.end(), 0u);
+        std::shuffle(index.begin(), index.end(), rng);
+        std::vector<uint32_t> masks(d);
+        for (auto& m : masks)
+            m = (rng() & 1u) != 0 ? 0x80000000u : 0u;
+        std::vector<float> out_scalar(d), out_simd(d);
+        skmeans::ScalarFhtComputer::GatherFlip(
+            in.data(), out_scalar.data(), index.data(), masks.data(), d
+        );
+        skmeans::FhtComputer::GatherFlip(in.data(), out_simd.data(), index.data(), masks.data(), d);
+        EXPECT_EQ(std::memcmp(out_scalar.data(), out_simd.data(), d * sizeof(float)), 0);
     }
 }
 
