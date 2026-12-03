@@ -143,8 +143,9 @@ Performance-critical — weigh every copy/allocation.
   e-means); add tests (see Testing).
 - **Add a benchmark** — register the target with `skmeans_add_benchmark(<name>.out <source>)` in
   `benchmarks/CMakeLists.txt` (`skmeans_add_faiss_benchmark` for FAISS-linked ones).
-- **Add a regression benchmark** — a row in `BENCHMARKS` (`benchmarks/regression/regression_benchmarks.cpp`):
-  fixed work (`early_termination = false`, pinned iterations).
+- **Add a regression benchmark** — a row in `BENCHMARKS` (`benchmarks/regression/regression_benchmarks.cpp`)
+  in its group (`END_TO_END`, or `PRIMITIVES` with no dataset): fixed work (`early_termination = false`,
+  pinned iterations, fixed repeats for short primitives).
 
 ## Testing
 
@@ -154,7 +155,8 @@ Performance-critical — weigh every copy/allocation.
   `blas` GEMM, on Windows MSVC, on macOS (Accelerate) and as Wasm under Node.
 - The required `regression` CI job builds `benchmarks/regression/` against the PR and its base on
   x86 (native, and AVX2 via `SKMEANS_PORTABLE=ON` as in the wheels) and ARM runners, and fails when
-  the geomean slows down by more than 10%; a maintainer accepts one with the `perf-regression-accepted`
+  a group's geomean (end-to-end API; primitives such as the rotation) slows down by more than 10%;
+  a maintainer accepts one with the `perf-regression-accepted`
   label and a re-run. Locally: `benchmarks/regression/run.sh <main-checkout>` (extra CMake flags via
   `REGRESSION_CMAKE_ARGS`).
 - Quantized tests are **typed tests** (`TYPED_TEST_SUITE` + `TYPED_TEST`) over a

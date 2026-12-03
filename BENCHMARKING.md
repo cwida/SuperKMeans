@@ -172,6 +172,6 @@ make ad_hoc_superkmeans.out
 
 ## Regression Benchmarks
 
-The `regression` CI job guards every PR against performance regressions by measuring the performance of SuperKMeans in the PR and against the `main` commit it merges into.
+The `regression` CI job guards every PR against performance regressions by measuring the performance of SuperKMeans in the PR and against the `main` commit it merges into. The run fails when the geomean slows down by more than 10%.
 
 If a slowdown is intended, a maintainer can add the `perf-regression-accepted` label and re-run the job, which then passes with a warning. A PR that changes the API the benchmarks use needs the label too, since they then can't build against `main`.
