@@ -83,8 +83,8 @@ Knobs (see INSTALL.md):
 - `-DSKMEANS_GEMM` — `auto` (Accelerate on Apple, Eigen elsewhere), `eigen`, `accelerate`, `blas`. With
   `blas`, workers call `sgemm_` concurrently, so the BLAS must be sequential and thread-safe (MKL
   `sequential`; OpenBLAS `USE_THREAD=0 USE_LOCKING=1`, or `OPENBLAS_NUM_THREADS=1`).
-- `-DSKMEANS_MARCH` (default `native`), `-DSKMEANS_PORTABLE` (wheels: `-mavx2 -mfma` on x86_64, plain
-  `-O3` elsewhere), `-DSKMEANS_SKIP_FFTW`. The default build needs no OpenMP and no BLAS.
+- `-DSKMEANS_MARCH` (default `native`), `-DSKMEANS_PORTABLE` (wheels: `-mavx2 -mfma -mf16c` on x86_64,
+  plain `-O3` elsewhere), `-DSKMEANS_SKIP_FFTW`. The default build needs no OpenMP and no BLAS.
 
 ## Code style
 
