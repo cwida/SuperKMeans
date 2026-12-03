@@ -293,10 +293,8 @@ class SIMDUtilsComputer<Quantization::f32> {
             vec = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vec), mask));
             vst1q_f32(out + j, vec);
         }
-        auto data_bits = reinterpret_cast<const uint32_t*>(data);
-        auto out_bits = reinterpret_cast<uint32_t*>(out);
         for (; j < d; ++j) {
-            out_bits[j] = data_bits[j] ^ masks[j];
+            out[j] = BitCast<float>(BitCast<uint32_t>(data[j]) ^ masks[j]);
         }
     }
 

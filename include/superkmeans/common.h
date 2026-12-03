@@ -4,6 +4,7 @@
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #if !defined(__EMSCRIPTEN__)
 #include <cpuinfo.h>
@@ -305,6 +306,14 @@ static inline constexpr size_t EMEANS_ASSIGNMENT_CHUNK_SIZE = 262144;
 template <class T, T val = 8>
 static constexpr uint32_t AlignValue(T n) {
     return ((n + (val - 1)) / val) * val;
+}
+
+template <typename To, typename From>
+inline To BitCast(const From& from) {
+    static_assert(sizeof(To) == sizeof(From));
+    To to;
+    std::memcpy(&to, &from, sizeof(To));
+    return to;
 }
 
 // Below this threshold, NumKong loses to Ruy for 8-bit GEMM

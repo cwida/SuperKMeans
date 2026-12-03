@@ -225,11 +225,9 @@ class ScalarUtilsComputer<Quantization::f32> {
      * @param d Number of dimensions
      */
     static void FlipSign(const data_t* data, data_t* out, const uint32_t* masks, size_t d) {
-        auto data_bits = reinterpret_cast<const uint32_t*>(data);
-        auto out_bits = reinterpret_cast<uint32_t*>(out);
         SKM_VECTORIZE_LOOP
         for (size_t j = 0; j < d; ++j) {
-            out_bits[j] = data_bits[j] ^ masks[j];
+            out[j] = BitCast<float>(BitCast<uint32_t>(data[j]) ^ masks[j]);
         }
     }
 
@@ -618,10 +616,8 @@ class ScalarFhtComputer {
         const uint32_t* masks,
         const size_t d
     ) {
-        auto in_bits = reinterpret_cast<const uint32_t*>(in);
-        auto out_bits = reinterpret_cast<uint32_t*>(out);
         for (size_t j = 0; j < d; ++j) {
-            out_bits[j] = in_bits[index[j]] ^ masks[j];
+            out[j] = BitCast<float>(BitCast<uint32_t>(in[index[j]]) ^ masks[j]);
         }
     }
 };
