@@ -28,6 +28,9 @@ set(TEST_COMMON_LIBS
 add_executable(test_rotation.out test_rotation.cpp)
 target_link_libraries(test_rotation.out PRIVATE ${TEST_COMMON_LIBS})
 
+add_executable(test_fht_block_rotator.out test_fht_block_rotator.cpp)
+target_link_libraries(test_fht_block_rotator.out PRIVATE ${TEST_COMMON_LIBS})
+
 add_executable(test_assign.out test_assign.cpp)
 target_link_libraries(test_assign.out PRIVATE ${TEST_COMMON_LIBS})
 
@@ -103,6 +106,7 @@ target_compile_definitions(
 set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 include(GoogleTest)
 gtest_discover_tests(test_rotation.out)
+gtest_discover_tests(test_fht_block_rotator.out)
 gtest_discover_tests(test_assign.out)
 gtest_discover_tests(test_superkmeans.out)
 gtest_discover_tests(test_wcss.out)
@@ -121,6 +125,7 @@ gtest_discover_tests(test_hierarchical_superemeans.out)
 add_custom_target(tests
     DEPENDS
         test_rotation.out
+        test_fht_block_rotator.out
         test_assign.out
         test_superkmeans.out
         test_wcss.out
