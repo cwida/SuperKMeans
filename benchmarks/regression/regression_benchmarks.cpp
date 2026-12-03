@@ -1,8 +1,10 @@
 #include "superkmeans/hierarchical_superkmeans.h"
+#include "superkmeans/pdx/adsampling.h"
 #include "superkmeans/pdx/utils.h"
 #include "superkmeans/superemeans.h"
 #include "superkmeans/superkmeans.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +28,12 @@ constexpr uint32_t ITERS_FINECLUSTERING = 5;
 constexpr uint32_t ITERS_REFINEMENT = 0;
 constexpr uint32_t EMEANS_EPOCHS = 2;
 constexpr uint32_t BLOBS_SEED = 42;
+constexpr size_t ROTATION_N = 100000;
+constexpr size_t ROTATION_TILE_ROWS = 1024;
+constexpr uint32_t ROTATION_SEED = 42;
+
+constexpr const char* END_TO_END = "end-to-end";
+constexpr const char* PRIMITIVES = "primitives";
 
 struct Dataset {
     const char* name;
@@ -49,7 +57,7 @@ struct Data {
 
 struct Result {
     double seconds = 0.0;
-    double wcss = 0.0;
+    double check = 0.0;
 };
 
 using Clock = std::chrono::steady_clock;
@@ -186,68 +194,146 @@ Result AssignExact(const Data& data, const size_t k, const size_t n_threads) {
     return {seconds, Wcss(data, centroids.data(), assignments)};
 }
 
+Result Rotation(const size_t d, const size_t n_repeats, const size_t n_threads) {
+    const std::vector<float> tile = skmeans::GenerateRandomVectors(ROTATION_TILE_ROWS, d);
+    std::vector<float> vectors(ROTATION_N * d);
+    for (size_t row = 0; row < ROTATION_N; row += ROTATION_TILE_ROWS) {
+        const size_t n_rows = std::min(ROTATION_TILE_ROWS, ROTATION_N - row);
+        std::copy_n(tile.data(), n_rows * d, vectors.data() + row * d);
+    }
+    std::vector<float> rotated(ROTATION_N * d);
+    const auto executor = skmeans::MakeDefaultExecutor(n_threads);
+    skmeans::ADSamplingPruner pruner(
+        static_cast<uint32_t>(d), skmeans::PRUNER_INITIAL_THRESHOLD, ROTATION_SEED
+    );
+    pruner.SetExecutor(executor.get());
+    const auto start = Clock::now();
+    for (size_t i = 0; i < n_repeats; ++i) {
+        pruner.Rotate(vectors.data(), rotated.data(), static_cast<uint32_t>(ROTATION_N));
+    }
+    const double seconds = SecondsSince(start);
+    double norm_sq = 0.0;
+    for (const float value : rotated) {
+        norm_sq += static_cast<double>(value) * value;
+    }
+    return {seconds, norm_sq};
+}
+
 struct Benchmark {
     const char* name;
+    const char* group;
     const char* dataset;
     Result (*run)(const Data& data, size_t n_threads);
 };
 
 constexpr Benchmark BENCHMARKS[] = {
     {"mxbai_100k/flat_f32",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::f32>(data, 1000, n_threads, true);
      }},
     {"mxbai_100k/flat_sq8",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::sq8>(data, 1000, n_threads, true);
      }},
     {"mxbai_100k/flat_lvq4",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::lvq4>(data, 1000, n_threads, true);
      }},
     {"mxbai_100k/flat_rabitq",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::rabitq>(data, 1000, n_threads, true);
      }},
     {"mxbai_100k/hierarchical_f32",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return HierarchicalTrain<Quantization::f32>(data, 1000, n_threads);
      }},
     {"mxbai_100k/hierarchical_sq8",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) {
          return HierarchicalTrain<Quantization::sq8>(data, 1000, n_threads);
      }},
     {"mxbai_100k/emeans_f32",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) { return EMeansTrain(data, 1000, n_threads); }},
     {"mxbai_100k/assign_training_points_f32",
+     END_TO_END,
      "mxbai_100k",
      [](const Data& data, size_t n_threads) { return AssignTrainingPoints(data, 1000, n_threads); }
     },
     {"blobs_d128/flat_f32",
+     END_TO_END,
      "blobs_d128",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::f32>(data, 1000, n_threads, true);
      }},
     {"blobs_d1536/flat_f32",
+     END_TO_END,
      "blobs_d1536",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::f32>(data, 1000, n_threads, true);
      }},
     {"blobs_d768/flat_f32_no_pruning",
+     END_TO_END,
      "blobs_d768",
      [](const Data& data, size_t n_threads) {
          return FlatTrain<Quantization::f32>(data, 500, n_threads, false);
      }},
     {"blobs_d768/assign_exact",
+     END_TO_END,
      "blobs_d768",
      [](const Data& data, size_t n_threads) { return AssignExact(data, 2000, n_threads); }},
+    {"rotation/d64",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(64, 128, n_threads); }},
+    {"rotation/d96",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(96, 64, n_threads); }},
+    {"rotation/d128",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(128, 32, n_threads); }},
+    {"rotation/d256",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(256, 8, n_threads); }},
+    {"rotation/d512",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(512, 2, n_threads); }},
+    {"rotation/d600",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(600, 2, n_threads); }},
+    {"rotation/d768",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(768, 1, n_threads); }},
+    {"rotation/d1024",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(1024, 1, n_threads); }},
+    {"rotation/d1536",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(1536, 1, n_threads); }},
+    {"rotation/d2048",
+     PRIMITIVES,
+     nullptr,
+     [](const Data&, size_t n_threads) { return Rotation(2048, 1, n_threads); }},
 };
 
 const Benchmark* FindBenchmark(const std::string& name) {
@@ -273,7 +359,7 @@ int main(int argc, char* argv[]) {
     try {
         if (command == "list" && argc == 2) {
             for (const Benchmark& benchmark : BENCHMARKS) {
-                std::cout << benchmark.name << "\n";
+                std::cout << benchmark.name << " " << benchmark.group << "\n";
             }
             return 0;
         }
@@ -293,13 +379,15 @@ int main(int argc, char* argv[]) {
                 return 2;
             }
             const size_t n_threads = argc == 5 ? std::strtoull(argv[4], nullptr, 10) : 0;
-            const Data data = LoadDataset(argv[3], FindDataset(benchmark->dataset));
+            const Data data = benchmark->dataset != nullptr
+                                  ? LoadDataset(argv[3], FindDataset(benchmark->dataset))
+                                  : Data{};
             const Result result = benchmark->run(data, n_threads);
             std::printf(
-                "{\"name\":\"%s\",\"seconds\":%.6f,\"wcss\":%.10g}\n",
+                "{\"name\":\"%s\",\"seconds\":%.6f,\"check\":%.10g}\n",
                 benchmark->name,
                 result.seconds,
-                result.wcss
+                result.check
             );
             return 0;
         }

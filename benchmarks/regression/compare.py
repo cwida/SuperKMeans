@@ -11,7 +11,7 @@ import sys
 ROUNDS = 7
 CONFIRM_ROUNDS = 6
 THRESHOLD = 0.10
-WCSS_TOLERANCE = 0.01
+CHECK_TOLERANCE = 0.01
 OVERRIDE_LABEL = "perf-regression-accepted"
 
 
@@ -56,7 +56,7 @@ def cpu_model():
 
 def list_benchmarks(binary):
     proc = subprocess.run([binary, "list"], capture_output=True, text=True, check=True)
-    return proc.stdout.split()
+    return dict(line.split() for line in proc.stdout.splitlines())
 
 
 def run_once(binary, benchmark, args):
@@ -87,45 +87,58 @@ def measure(names, n_rounds, first_round, binaries, results, args):
 
 def summarize(result):
     pairs = result["pairs"]
-    base_wcss = statistics.median(pair["base"]["wcss"] for pair in pairs)
-    pr_wcss = statistics.median(pair["pr"]["wcss"] for pair in pairs)
+    base_check = statistics.median(pair["base"]["check"] for pair in pairs)
+    pr_check = statistics.median(pair["pr"]["check"] for pair in pairs)
     result["base_seconds"] = statistics.median(pair["base"]["seconds"] for pair in pairs)
     result["pr_seconds"] = statistics.median(pair["pr"]["seconds"] for pair in pairs)
     result["ratio"] = statistics.median(
         pair["pr"]["seconds"] / pair["base"]["seconds"] for pair in pairs
     )
-    result["wcss_change"] = pr_wcss / base_wcss - 1
+    result["check_change"] = pr_check / base_check - 1
 
 
 def geomean(ratios):
     return math.exp(statistics.fmean(math.log(ratio) for ratio in ratios))
 
 
-def build_report(results, compared, errors, geomean_ratio, verdict, args):
+def group_geomeans(results, compared, groups):
+    members = {}
+    for name in compared:
+        members.setdefault(groups[name], []).append(results[name]["ratio"])
+    return {group: geomean(ratios) for group, ratios in members.items()}
+
+
+def format_geomeans(geomeans):
+    return ", ".join(f"{group} {ratio - 1:+.1%}" for group, ratio in geomeans.items())
+
+
+def build_report(results, compared, groups, errors, geomeans, verdict, args):
     lines = [
         f"## Performance regression: {verdict}",
         "",
         f"{cpu_model()} · {args.threads} threads · {args.rounds} rounds"
-        f" · fails above a {args.threshold:+.0%} geomean",
+        f" · fails when a group's geomean exceeds {args.threshold:+.0%}",
         "",
     ]
-    if geomean_ratio is not None:
-        lines += [f"**Geomean change: {geomean_ratio - 1:+.1%}**", ""]
-    if compared:
+    for group, ratio in geomeans.items():
         lines += [
-            "| Benchmark | Base (s) | PR (s) | Change | WCSS change | |",
+            f"### {group}: geomean {ratio - 1:+.1%}",
+            "",
+            "| Benchmark | Base (s) | PR (s) | Change | Check change | |",
             "|---|---:|---:|---:|---:|:-:|",
         ]
         for name in compared:
+            if groups[name] != group:
+                continue
             result = results[name]
             change = result["ratio"] - 1
             mark = "🔴" if change > args.threshold else "🟢" if change < -args.threshold else ""
-            wcss = f"{result['wcss_change']:+.2%}"
-            if abs(result["wcss_change"]) > WCSS_TOLERANCE:
-                wcss += " ⚠"
+            check = f"{result['check_change']:+.2%}"
+            if abs(result["check_change"]) > CHECK_TOLERANCE:
+                check += " ⚠"
             lines.append(
                 f"| `{name}` | {result['base_seconds']:.3f} | {result['pr_seconds']:.3f}"
-                f" | {change:+.1%} | {wcss} | {mark} |"
+                f" | {change:+.1%} | {check} | {mark} |"
             )
         lines.append("")
     for error in errors:
@@ -135,15 +148,15 @@ def build_report(results, compared, errors, geomean_ratio, verdict, args):
 
 def main():
     args = parse_args()
-    names = list_benchmarks(args.pr)
+    groups = list_benchmarks(args.pr)
     binaries = {"base": args.base, "pr": args.pr}
-    results = {name: {"pairs": []} for name in names}
+    results = {name: {"group": group, "pairs": []} for name, group in groups.items()}
     errors = []
     pr_failed = False
     compared = []
 
     print("── Warm-up ──", flush=True)
-    for name in names:
+    for name in groups:
         try:
             run_once(args.pr, name, args)
         except BenchmarkError as error:
@@ -158,33 +171,36 @@ def main():
         except BenchmarkError as error:
             errors.append(f"no baseline for `{name}`: {error}")
 
-    geomean_ratio = None
+    geomeans = {}
     if compared and not pr_failed:
         measure(compared, args.rounds, 0, binaries, results, args)
         for name in compared:
             summarize(results[name])
-        geomean_ratio = geomean(results[name]["ratio"] for name in compared)
-        if geomean_ratio > 1 + args.threshold:
-            confirm = compared
-        else:
-            confirm = [name for name in compared if results[name]["ratio"] > 1 + args.threshold]
+        geomeans = group_geomeans(results, compared, groups)
+        confirm = [
+            name
+            for name in compared
+            if geomeans[groups[name]] > 1 + args.threshold
+            or results[name]["ratio"] > 1 + args.threshold
+        ]
         if confirm and args.confirm_rounds > 0:
             print(f"── Confirming {len(confirm)} benchmark(s) ──", flush=True)
             measure(confirm, args.confirm_rounds, args.rounds, binaries, results, args)
             for name in confirm:
                 summarize(results[name])
-            geomean_ratio = geomean(results[name]["ratio"] for name in compared)
+            geomeans = group_geomeans(results, compared, groups)
+    failing = {group: ratio for group, ratio in geomeans.items() if ratio > 1 + args.threshold}
 
     if pr_failed:
         verdict = "FAIL (benchmark error)"
-    elif geomean_ratio is None:
+    elif not geomeans:
         verdict = "NO BASELINE"
-    elif geomean_ratio > 1 + args.threshold:
-        verdict = f"FAIL ({geomean_ratio - 1:+.1%})"
+    elif failing:
+        verdict = f"FAIL ({format_geomeans(failing)})"
     else:
-        verdict = f"PASS ({geomean_ratio - 1:+.1%})"
+        verdict = f"PASS ({format_geomeans(geomeans)})"
 
-    report = build_report(results, compared, errors, geomean_ratio, verdict, args)
+    report = build_report(results, compared, groups, errors, geomeans, verdict, args)
     print("\n" + report, flush=True)
     if args.summary:
         with open(args.summary, "a") as summary:
@@ -196,7 +212,7 @@ def main():
                     "cpu": cpu_model(),
                     "threads": args.threads,
                     "threshold": args.threshold,
-                    "geomean_ratio": geomean_ratio,
+                    "geomean_ratios": geomeans,
                     "verdict": verdict,
                     "errors": errors,
                     "benchmarks": results,
@@ -213,14 +229,14 @@ def main():
     if pr_failed:
         annotate("error", "A benchmark failed on the PR build")
         return 1
-    if geomean_ratio is None:
+    if not geomeans:
         message = (
             "The regression benchmarks have no baseline (they do not build or run against the"
             f" base). If the PR changes the API they use, add the '{OVERRIDE_LABEL}' label"
         )
-    elif geomean_ratio > 1 + args.threshold:
+    elif failing:
         message = (
-            f"Geomean slowdown of {geomean_ratio - 1:+.1%} exceeds {args.threshold:.0%}."
+            f"Geomean slowdown exceeds {args.threshold:.0%} ({format_geomeans(failing)})."
             f" If it is intended, add the '{OVERRIDE_LABEL}' label and re-run this job"
         )
     else:
