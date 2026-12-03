@@ -33,7 +33,7 @@ efficient. Papers: **ADSampling** https://dl.acm.org/doi/pdf/10.1145/3589282 (al
 | `include/superkmeans/profiler.h` | `SKM_PROFILE_SCOPE` timing |
 | `include/superkmeans/distance_computers/` | **All** SIMD distance kernels |
 | `include/superkmeans/quantizers/` | `f32`/`sq8`/`lvq4`/`rabitq` + `quantizer.h`, `sq_common.h` |
-| `include/superkmeans/pdx/` | PDX layout + `utils.h` |
+| `include/superkmeans/pdx/` | PDX layout, ADSampling pruner (`adsampling.h`), `FhtBlockRotator`, `utils.h` |
 | `benchmarks/` | Benchmarks; base example `ad_hoc_superkmeans.cpp` |
 | `examples/` | `simple_clustering.{cpp,py}`, `hdf5_clustering.py` |
 | `python/` | Bindings (`bindings/bindings.cpp`, `superkmeans/__init__.py`); `python/README.md` |

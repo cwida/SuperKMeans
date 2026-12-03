@@ -249,6 +249,16 @@ static inline constexpr size_t FINECLUSTERING_CHUNK_BYTES = 1 << 20; // 1 MiB
 // Measured on AMD Zen 5, Intel Granite Rapids, Apple M4 Pro and AWS Graviton4.
 static inline constexpr size_t ROTATION_BLOCK_SIZE = 2048;
 
+// FhtBlockRotator (Reference: RaBitQ-Library docs/formats.md, "FHT rotations")
+// Accepted d: multiples of FHT_BLOCK_DIM_MULTIPLE in [FHT_BLOCK_MIN_DIMS, FHT_BLOCK_MAX_DIMS]
+static inline constexpr size_t FHT_BLOCK_ROUNDS = 3;
+static inline constexpr uint32_t FHT_BLOCK_DIM_MULTIPLE = 32;
+static inline constexpr uint32_t FHT_BLOCK_MIN_DIMS = 64;
+static inline constexpr uint32_t FHT_BLOCK_MAX_DIMS = 65536;
+// Permutation stride: floor(d * NUMERATOR / DENOMINATOR), made odd, then + 2 until coprime to d
+static inline constexpr uint64_t FHT_BLOCK_STRIDE_NUMERATOR = 618034;
+static inline constexpr uint64_t FHT_BLOCK_STRIDE_DENOMINATOR = 1000000;
+
 static inline constexpr size_t VECTOR_CHUNK_SIZE = Y_BATCH_SIZE;
 
 static inline constexpr size_t SKM_MAX_DIMS = 16384;
