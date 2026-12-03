@@ -1,5 +1,3 @@
-#undef HAS_FFTW
-
 #include <cstdio>
 #include <string>
 

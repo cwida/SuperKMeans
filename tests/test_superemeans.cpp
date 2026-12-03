@@ -1,5 +1,3 @@
-#undef HAS_FFTW
-
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>

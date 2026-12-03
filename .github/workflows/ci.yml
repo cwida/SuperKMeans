@@ -161,7 +161,7 @@ jobs:
           version: 3.1.71
 
       - name: Configure
-        run: emcmake cmake -B build -DSKMEANS_COMPILE_TESTS=ON -DSKMEANS_COMPILE_EXAMPLES=OFF -DSKMEANS_SKIP_FFTW=ON -DCMAKE_BUILD_TYPE=Release
+        run: emcmake cmake -B build -DSKMEANS_COMPILE_TESTS=ON -DSKMEANS_COMPILE_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
 
       - name: Build tests
         run: cmake --build build -j$(nproc) --target tests

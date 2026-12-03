@@ -1,5 +1,3 @@
-#undef HAS_FFTW
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
