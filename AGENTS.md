@@ -31,7 +31,7 @@ efficient. Papers: **ADSampling** https://dl.acm.org/doi/pdf/10.1145/3589282 (al
 | `include/superkmeans/executor.h` | `ParallelExecutor` + `ExecutorHolder`/`ParallelSection`/`ExecutorScope`; backends in `executors/` |
 | `include/superkmeans/allocator.h` | `MemoryAllocator` + `VanillaAllocator`, `AllocatedBuffer` (`AllocateBuffer`/`AllocateZeroedBuffer`/`EnsureBufferSize`), `AllocatorHolder` |
 | `include/superkmeans/profiler.h` | `SKM_PROFILE_SCOPE` timing |
-| `include/superkmeans/distance_computers/` | **All** SIMD distance kernels |
+| `include/superkmeans/distance_computers/` | **All** SIMD kernels (distances, FHT rotation) |
 | `include/superkmeans/quantizers/` | `f32`/`sq8`/`lvq4`/`rabitq` + `quantizer.h`, `sq_common.h` |
 | `include/superkmeans/pdx/` | PDX layout, ADSampling pruner (`adsampling.h`), `FhtBlockRotator`, `utils.h` |
 | `benchmarks/` | Benchmarks; base example `ad_hoc_superkmeans.cpp` |
@@ -107,7 +107,9 @@ Performance-critical — weigh every copy/allocation.
   **All** SIMD lives in `distance_computers/` — don't scatter it elsewhere; keep all backends in
   sync when changing a kernel. `sq4` tags the legacy 4-bit nibble kernels + PDX machinery of a
   former quantizer — kept because they're non-trivial to reimplement and **lvq4 uses them**, but
-  `SuperKMeans<Quantization::sq4>` itself `static_assert`s (not implemented).
+  `SuperKMeans<Quantization::sq4>` itself `static_assert`s (not implemented). The FHT rotation's
+  kernels (`FhtComputer`: `Hadamard`, `GatherFlip`) live there too and must match
+  `ScalarFhtComputer` bit for bit.
 - **Parallelism goes through the executor.** No OpenMP pragmas or `omp_*` in library code (only
   `executors/openmp.h` includes `<omp.h>`). A parallel loop is
   `GetExecutor().ParallelFor(n, [&](size_t begin, size_t end, size_t worker) { ... })`: static
@@ -198,6 +200,13 @@ and **(b) ADSampling pruning for every quantizer** (pruning bounds derive from t
 rotation → valid only on rotated data). sq8/lvq4 may skip rotation **only on a non-pruning
 path**. Encoding in the wrong domain, or pruning on un-rotated data ⇒ **silently bad params /
 invalid bounds** (no crash, just recall loss).
+
+**Rotation paths.** `ADSamplingPruner` rotates with the `FhtBlockRotator` (`pdx/fht_block_rotator.h`,
+O(d log d), no d × d matrix) when `UsesFhtRotation(d)`: d a multiple of 32 and at least
+`D_THRESHOLD_FOR_FHT_ROTATION`. Other d use a dense orthonormal matrix (Gaussian + single-threaded
+Householder QR, costly at high d). The FHT is bit-identical to RaBitQ-Library's `FhtBlockRotator`, and
+`tests/test_fht_block_rotator.cpp` freezes its output hashes: changing the rotation or its kernels
+changes every trained result.
 
 **`TrainInPlace(float* data, …)`** — memory-halving twin of `Train`, in both `SuperKMeans` and
 `HierarchicalSuperKMeans`. It rotates the **caller's** buffer via `ConfigInPlaceTraining` (forces
