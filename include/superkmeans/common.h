@@ -219,7 +219,6 @@ inline void Sgemm(
 }
 
 static inline constexpr float PROPORTION_HORIZONTAL_DIM = 0.75;
-static inline constexpr size_t D_THRESHOLD_FOR_DCT_ROTATION = 512;
 static inline constexpr size_t H_DIM_SIZE = 64;
 
 // Below 32, GEMM stops accelerating
@@ -245,7 +244,7 @@ static inline constexpr size_t MINI_BATCH_SIZE = 256;
 static inline constexpr size_t WORKER_X_BATCH_SIZE = 4096;
 static inline constexpr size_t FINECLUSTERING_CHUNK_BYTES = 1 << 20; // 1 MiB
 
-// Rows per single-threaded rotation GEMM or DCT call (each worker runs its own).
+// Rows per single-threaded rotation GEMM call (each worker runs its own).
 // Measured on AMD Zen 5, Intel Granite Rapids, Apple M4 Pro and AWS Graviton4.
 static inline constexpr size_t ROTATION_BLOCK_SIZE = 2048;
 
@@ -255,6 +254,7 @@ static inline constexpr size_t FHT_BLOCK_ROUNDS = 3;
 static inline constexpr uint32_t FHT_BLOCK_DIM_MULTIPLE = 32;
 static inline constexpr uint32_t FHT_BLOCK_MIN_DIMS = 64;
 static inline constexpr uint32_t FHT_BLOCK_MAX_DIMS = 65536;
+static inline constexpr uint32_t D_THRESHOLD_FOR_FHT_ROTATION = FHT_BLOCK_MIN_DIMS;
 // Permutation stride: floor(d * NUMERATOR / DENOMINATOR), made odd, then + 2 until coprime to d
 static inline constexpr uint64_t FHT_BLOCK_STRIDE_NUMERATOR = 618034;
 static inline constexpr uint64_t FHT_BLOCK_STRIDE_DENOMINATOR = 1000000;

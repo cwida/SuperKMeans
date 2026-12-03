@@ -35,14 +35,7 @@ float ComputeInnerProduct(const float* a, const float* b, size_t d) {
  * @brief Get rotation method name for a given dimension
  */
 std::string GetRotationMethod(size_t d) {
-    // Note: On x86 with AVX2, DCT requires power-of-2 dimensions
-#ifdef __AVX2__
-    bool uses_dct = (d >= skmeans::D_THRESHOLD_FOR_DCT_ROTATION) &&
-                    skmeans::IsPowerOf2(static_cast<uint32_t>(d));
-#else
-    bool uses_dct = (d >= skmeans::D_THRESHOLD_FOR_DCT_ROTATION);
-#endif
-    return uses_dct ? "DCT" : "Orthonormal Matrix";
+    return skmeans::UsesFhtRotation(d) ? "FHT" : "Orthonormal Matrix";
 }
 
 class RotationTest : public ::testing::Test {};
@@ -78,14 +71,13 @@ TEST_F(RotationTest, RotateUnrotateInverse_LowDim) {
 }
 
 /**
- * @brief Test that Rotate followed by Unrotate returns original vectors (high dim, DCT)
+ * @brief Test that Rotate followed by Unrotate returns original vectors (high dim, FHT)
  */
-TEST_F(RotationTest, RotateUnrotateInverse_HighDim_DCT) {
+TEST_F(RotationTest, RotateUnrotateInverse_HighDim_FHT) {
     const size_t d = 1024;
     const size_t n = 100;
 
-    ASSERT_GE(d, skmeans::D_THRESHOLD_FOR_DCT_ROTATION)
-        << "Test expects d >= D_THRESHOLD_FOR_DCT_ROTATION to use DCT rotation";
+    ASSERT_TRUE(skmeans::UsesFhtRotation(d)) << "Test expects d to use the FHT rotation";
 
     auto original = skmeans::GenerateRandomVectors(n, d, -1.0f, 1.0f, 42);
 
@@ -152,16 +144,15 @@ TEST_F(RotationTest, RotateUnrotateInverse_MultipleDimensions) {
  * This is a fundamental property that ensures distances are preserved.
  */
 TEST_F(RotationTest, BothRotationMethodsPreserveNorms) {
-    // Test dimensions that use orthonormal matrix (d < 512)
-    std::vector<size_t> orthonormal_dims = {64, 128, 256, 384};
-    // Test dimensions that use DCT (d >= 512, power of 2 on x86)
-    std::vector<size_t> dct_dims = {512, 1024, 2048};
+    std::vector<size_t> orthonormal_dims = {50, 100, 200, 600};
+    std::vector<size_t> fht_dims = {512, 768, 1024, 2048};
 
     const size_t n = 50;
 
     // Test orthonormal matrix rotation
     for (size_t d : orthonormal_dims) {
         SCOPED_TRACE("Testing orthonormal rotation d=" + std::to_string(d));
+        ASSERT_FALSE(skmeans::UsesFhtRotation(d));
 
         auto original = skmeans::GenerateRandomVectors(n, d, -1.0f, 1.0f, 42);
         skmeans::ADSamplingPruner pruner(d, 2.1f);
@@ -180,9 +171,10 @@ TEST_F(RotationTest, BothRotationMethodsPreserveNorms) {
         }
     }
 
-    // Test DCT rotation
-    for (size_t d : dct_dims) {
-        SCOPED_TRACE("Testing DCT rotation d=" + std::to_string(d));
+    // Test FHT rotation
+    for (size_t d : fht_dims) {
+        SCOPED_TRACE("Testing FHT rotation d=" + std::to_string(d));
+        ASSERT_TRUE(skmeans::UsesFhtRotation(d));
 
         auto original = skmeans::GenerateRandomVectors(n, d, -1.0f, 1.0f, 123);
         skmeans::ADSamplingPruner pruner(d, 2.1f);
@@ -196,7 +188,7 @@ TEST_F(RotationTest, BothRotationMethodsPreserveNorms) {
 
             float rel_error = std::abs(original_norm - rotated_norm) / original_norm;
             EXPECT_LT(rel_error, 1e-5f)
-                << "DCT rotation should preserve norm for vector " << i << " at d=" << d
+                << "FHT rotation should preserve norm for vector " << i << " at d=" << d
                 << " (original=" << original_norm << ", rotated=" << rotated_norm << ")";
         }
     }
@@ -480,14 +472,14 @@ void ExpectInPlaceRotationMatchesOutOfPlace(const size_t n, const size_t d) {
 }
 
 TEST_F(RotationTest, RotateInPlaceMatchesOutOfPlace_MatrixPath) {
-    ExpectInPlaceRotationMatchesOutOfPlace(100, 128);
+    ExpectInPlaceRotationMatchesOutOfPlace(100, 100);
 }
 
 TEST_F(RotationTest, RotateInPlaceMatchesOutOfPlace_MatrixPathMultipleBlocks) {
-    ExpectInPlaceRotationMatchesOutOfPlace(skmeans::ROTATION_BLOCK_SIZE * 2 + 137, 128);
+    ExpectInPlaceRotationMatchesOutOfPlace(skmeans::ROTATION_BLOCK_SIZE * 2 + 137, 100);
 }
 
-TEST_F(RotationTest, RotateInPlaceMatchesOutOfPlace_DCTPath) {
+TEST_F(RotationTest, RotateInPlaceMatchesOutOfPlace_FhtPath) {
     ExpectInPlaceRotationMatchesOutOfPlace(5000, 1024);
 }
 
@@ -645,10 +637,10 @@ void ExpectStateRotatorRecoversOriginal(const size_t n, const size_t d) {
 }
 
 TEST_F(RotationTest, StateRotatorRecoversOriginal_MatrixPath) {
-    ExpectStateRotatorRecoversOriginal(2000, 128);
+    ExpectStateRotatorRecoversOriginal(2000, 100);
 }
 
-TEST_F(RotationTest, StateRotatorRecoversOriginal_DCTPath) {
+TEST_F(RotationTest, StateRotatorRecoversOriginal_FhtPath) {
     ExpectStateRotatorRecoversOriginal(2000, 1024);
 }
 
