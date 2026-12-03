@@ -2,18 +2,6 @@
 
 We are actively developing Super K-Means and accepting contributions! Any kind of PR is welcome. 
 
-These are our current priorities:
-
-**Features**:
-- Support `uint64_t` for the `assignments`. Right now, we are limited to ~4 billion vectors.
-- Support for different datatypes: 64-bit `double`, 16-bit `half`, 8-bit `uint8` (experimental).
-- Support for out-of-core capabilities.
-
-**Improvements**:
-- A proper benchmarking framework for development.
-- Regression tests on CI.
-
-
 ## Getting Started
 
 1. **Fork the repository** on GitHub and create a feature branch:
