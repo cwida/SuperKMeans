@@ -254,7 +254,11 @@ static inline constexpr size_t FHT_BLOCK_ROUNDS = 3;
 static inline constexpr uint32_t FHT_BLOCK_DIM_MULTIPLE = 32;
 static inline constexpr uint32_t FHT_BLOCK_MIN_DIMS = 64;
 static inline constexpr uint32_t FHT_BLOCK_MAX_DIMS = 65536;
-static inline constexpr uint32_t D_THRESHOLD_FOR_FHT_ROTATION = FHT_BLOCK_MIN_DIMS;
+#if defined(__APPLE__)
+static inline constexpr uint32_t D_THRESHOLD_FOR_FHT_ROTATION = 384;
+#else
+static inline constexpr uint32_t D_THRESHOLD_FOR_FHT_ROTATION = 128;
+#endif
 // Permutation stride: floor(d * NUMERATOR / DENOMINATOR), made odd, then + 2 until coprime to d
 static inline constexpr uint64_t FHT_BLOCK_STRIDE_NUMERATOR = 618034;
 static inline constexpr uint64_t FHT_BLOCK_STRIDE_DENOMINATOR = 1000000;

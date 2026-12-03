@@ -203,7 +203,8 @@ invalid bounds** (no crash, just recall loss).
 
 **Rotation paths.** `ADSamplingPruner` rotates with the `FhtBlockRotator` (`pdx/fht_block_rotator.h`,
 O(d log d), no d × d matrix) when `UsesFhtRotation(d)`: d a multiple of 32 and at least
-`D_THRESHOLD_FOR_FHT_ROTATION`. Other d use a dense orthonormal matrix (Gaussian + single-threaded
+`D_THRESHOLD_FOR_FHT_ROTATION` (128; 384 on Apple, where Accelerate's GEMM is fast but doesn't scale
+with threads). Other d use a dense orthonormal matrix (Gaussian + single-threaded
 Householder QR, costly at high d). The FHT is bit-identical to RaBitQ-Library's `FhtBlockRotator`, and
 `tests/test_fht_block_rotator.cpp` freezes its output hashes: changing the rotation or its kernels
 changes every trained result.
