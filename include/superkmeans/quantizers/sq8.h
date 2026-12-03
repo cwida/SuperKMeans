@@ -39,15 +39,15 @@ class SQ8Quantizer : public IQuantizer<Quantization::sq8> {
 
     static constexpr uint8_t MAX_VALUE = 255;
 
-    SQ8Quantizer() : has_amx(DetectAMX()) {}
+    SQ8Quantizer() : has_amx(NUMKONG_HAS_AMX_U8 && DetectAMX()) {}
 
     /**
      * @brief u8×u8→u32 dot product GEMM, dispatching between NumKong and ruy.
      *
      * - ARM: always ruy (best for thin/wide matrices on NEON).
-     * - x86 with AMX: always NumKong (leverages AMX tiles).
-     * - x86 without AMX (e.g. Zen 5): NumKong when k > THIN_MATRIX_THRESHOLD,
-     *   ruy otherwise (NumKong is subpar for small k).
+     * - x86 with AMX, and NumKong's AMX kernel compiled in: always NumKong (leverages AMX tiles).
+     * - x86 otherwise (e.g. Zen 5): NumKong when k > THIN_MATRIX_THRESHOLD and NumKong has a SIMD
+     *   kernel compiled in, ruy otherwise (NumKong is subpar for small k).
      *
      * - Wasm: always NumKong (no ruy there; U8Gemm enforces it).
      *
@@ -63,7 +63,8 @@ class SQ8Quantizer : public IQuantizer<Quantization::sq8> {
         size_t a_stride,
         size_t b_stride
     ) const {
-        const bool use_numkong = !IS_ARM && (has_amx || k > THIN_MATRIX_THRESHOLD);
+        const bool use_numkong =
+            !IS_ARM && (has_amx || (k > THIN_MATRIX_THRESHOLD && NUMKONG_HAS_SIMD_U8));
         U8Gemm(
             GetExecutor(),
             a,

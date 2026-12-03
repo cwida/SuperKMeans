@@ -58,7 +58,7 @@ class LVQ4Quantizer : public IQuantizer<Quantization::lvq4> {
     using u4_utils = UtilsComputer<Quantization::sq4>;
     using f32_utils = UtilsComputer<Quantization::f32>;
 
-    LVQ4Quantizer() : has_amx(DetectAMX()) {}
+    LVQ4Quantizer() : has_amx(NUMKONG_HAS_AMX_U8 && DetectAMX()) {}
 
     void InvalidateCaches() override {
         cached_x_ptr_ = nullptr;
@@ -118,7 +118,8 @@ class LVQ4Quantizer : public IQuantizer<Quantization::lvq4> {
         bool b_changed = true
     ) const {
         ParallelExecutor& executor = GetExecutor();
-        const bool decode_to_u8 = has_amx || IS_ARM || (k <= THIN_MATRIX_THRESHOLD);
+        const bool decode_to_u8 =
+            has_amx || IS_ARM || (k <= THIN_MATRIX_THRESHOLD) || (!IS_WASM && !NUMKONG_HAS_SIMD_U4);
 
         if (decode_to_u8) {
             {
@@ -135,7 +136,8 @@ class LVQ4Quantizer : public IQuantizer<Quantization::lvq4> {
                 }
             }
 
-            const bool use_numkong = !IS_ARM && (has_amx || k > THIN_MATRIX_THRESHOLD);
+            const bool use_numkong =
+                !IS_ARM && (has_amx || (k > THIN_MATRIX_THRESHOLD && NUMKONG_HAS_SIMD_U8));
             U8Gemm(
                 executor,
                 decoded_a_buf.get(),

@@ -15,6 +15,12 @@
 
 namespace skmeans {
 
+inline constexpr bool NUMKONG_HAS_AMX_U8 = NK_TARGET_SAPPHIREAMX;
+inline constexpr bool NUMKONG_HAS_SIMD_U8 = NK_TARGET_SAPPHIREAMX || NK_TARGET_ICELAKE ||
+                                            NK_TARGET_SIERRA || NK_TARGET_ALDER ||
+                                            NK_TARGET_HASWELL;
+inline constexpr bool NUMKONG_HAS_SIMD_U4 = NK_TARGET_ICELAKE || NK_TARGET_HASWELL;
+
 /**
  * @brief u8×u8→u32 dot-product GEMM leaf, dispatching between NumKong and ruy.
  *
