@@ -149,6 +149,25 @@ TEST_P(FhtBlockRotatorDimTest, RotateUnrotateInverse_InAndOutOfPlace) {
     EXPECT_LT(MaxAbsDifference(original, recovered), 1e-5);
 }
 
+TEST_P(FhtBlockRotatorDimTest, RebuiltFromPackedSignsMatchesBitwise) {
+    const uint32_t d = GetParam();
+    const size_t n = 5;
+    const skmeans::FhtBlockRotator rotator(d, 11);
+    ASSERT_EQ(rotator.GetPackedSigns().size(), skmeans::FhtBlockRotator::PackedSignsSize(d));
+    const skmeans::FhtBlockRotator rebuilt(d, rotator.GetPackedSigns());
+    const auto x = skmeans::GenerateRandomVectors(n, d, -1.0f, 1.0f, 7);
+
+    std::vector<float> expected(n * d);
+    std::vector<float> actual(n * d);
+    rotator.Rotate(x.data(), expected.data(), n);
+    rebuilt.Rotate(x.data(), actual.data(), n);
+    EXPECT_EQ(std::memcmp(expected.data(), actual.data(), n * d * sizeof(float)), 0);
+
+    rotator.Unrotate(x.data(), expected.data(), n);
+    rebuilt.Unrotate(x.data(), actual.data(), n);
+    EXPECT_EQ(std::memcmp(expected.data(), actual.data(), n * d * sizeof(float)), 0);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Dimensions,
     FhtBlockRotatorDimTest,
@@ -203,6 +222,21 @@ TEST(FhtBlockRotatorTest, UnsupportedDimensionsThrow) {
         SCOPED_TRACE("Testing d=" + std::to_string(d));
         EXPECT_THROW(skmeans::FhtBlockRotator rotator(d), std::invalid_argument);
     }
+}
+
+TEST(FhtBlockRotatorTest, WrongPackedSignsThrow) {
+    const uint32_t d = 768;
+    const size_t size = skmeans::FhtBlockRotator::PackedSignsSize(d);
+    for (const size_t wrong_size : {size - 1, size + 1}) {
+        SCOPED_TRACE("Testing size=" + std::to_string(wrong_size));
+        EXPECT_THROW(
+            skmeans::FhtBlockRotator rotator(d, std::vector<uint8_t>(wrong_size)),
+            std::invalid_argument
+        );
+    }
+    EXPECT_THROW(
+        skmeans::FhtBlockRotator rotator(100, std::vector<uint8_t>(size)), std::invalid_argument
+    );
 }
 
 // With variances decaying as 1/(k+1) (as after PCA), every 64-dim output block gets close to its

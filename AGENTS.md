@@ -207,7 +207,9 @@ O(d log d), no d × d matrix) when `UsesFhtRotation(d)`: d a multiple of 32 and 
 with threads). Other d use a dense orthonormal matrix (Gaussian + single-threaded
 Householder QR, costly at high d). The FHT is bit-identical to RaBitQ-Library's `FhtBlockRotator`, and
 `tests/test_fht_block_rotator.cpp` freezes its output hashes: changing the rotation or its kernels
-changes every trained result.
+changes every trained result. Its only random state is its packed signs (`GetPackedSigns`,
+`PackedSignsSize(d)` bytes): to serialize a rotation, store them and rebuild with the
+`(d, packed_signs)` constructor, never the seed.
 
 **`TrainInPlace(float* data, …)`** — memory-halving twin of `Train`, in both `SuperKMeans` and
 `HierarchicalSuperKMeans`. It rotates the **caller's** buffer via `ConfigInPlaceTraining` (forces
