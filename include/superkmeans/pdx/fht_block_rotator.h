@@ -40,14 +40,15 @@ class FhtBlockRotator {
      * @param seed Random seed for the signs
      */
     explicit FhtBlockRotator(uint32_t num_dimensions_, uint32_t seed = 42)
-        : num_dimensions(num_dimensions_) {
-        if (num_dimensions < FHT_BLOCK_MIN_DIMS || num_dimensions > FHT_BLOCK_MAX_DIMS ||
-            num_dimensions % FHT_BLOCK_DIM_MULTIPLE != 0) {
+        : FhtBlockRotator(num_dimensions_, DrawPackedSigns(num_dimensions_, seed)) {}
+
+    FhtBlockRotator(uint32_t num_dimensions_, std::vector<uint8_t> packed_signs_)
+        : num_dimensions(num_dimensions_), packed_signs(std::move(packed_signs_)) {
+        CheckDimensions(num_dimensions);
+        if (packed_signs.size() != PackedSignsSize(num_dimensions)) {
             throw std::invalid_argument(
-                "FhtBlockRotator requires dimensionality to be a multiple of " +
-                std::to_string(FHT_BLOCK_DIM_MULTIPLE) + " in [" +
-                std::to_string(FHT_BLOCK_MIN_DIMS) + ", " + std::to_string(FHT_BLOCK_MAX_DIMS) +
-                "] (got " + std::to_string(num_dimensions) + ")"
+                "FhtBlockRotator requires " + std::to_string(PackedSignsSize(num_dimensions)) +
+                " bytes of packed signs (got " + std::to_string(packed_signs.size()) + ")"
             );
         }
         for (uint32_t block = FHT_BLOCK_MAX_DIMS; block >= FHT_BLOCK_DIM_MULTIPLE; block /= 2) {
@@ -69,14 +70,9 @@ class FhtBlockRotator {
             scatter_index[gather_index[i]] = i;
         }
 
-        // RaBitQ-Library's signs: bit i % 8 of the top byte of mt19937 output (r * d + i) / 8
-        std::mt19937 gen(seed);
         flip_masks.resize(FHT_BLOCK_ROUNDS * num_dimensions);
-        for (size_t k = 0; k < flip_masks.size(); k += 8) {
-            const uint32_t byte = static_cast<uint32_t>(gen() >> 24u);
-            for (size_t bit = 0; bit < 8; ++bit) {
-                flip_masks[k + bit] = ((byte >> bit) & 1u) != 0 ? 0x80000000u : 0u;
-            }
+        for (size_t i = 0; i < flip_masks.size(); ++i) {
+            flip_masks[i] = ((packed_signs[i / 8] >> (i % 8)) & 1u) != 0 ? 0x80000000u : 0u;
         }
         unrotate_masks.resize(flip_masks.size());
         for (size_t round = 0; round < FHT_BLOCK_ROUNDS; ++round) {
@@ -84,6 +80,20 @@ class FhtBlockRotator {
                 unrotate_masks[round * num_dimensions + j] = FlipMasks(round)[scatter_index[j]];
             }
         }
+    }
+
+    static size_t PackedSignsSize(const uint32_t num_dimensions_) {
+        return FHT_BLOCK_ROUNDS * static_cast<size_t>(num_dimensions_) / 8;
+    }
+
+    const std::vector<uint8_t>& GetPackedSigns() const { return packed_signs; }
+
+    size_t GetInMemorySizeInBytes() const {
+        return sizeof(*this) + packed_signs.capacity() * sizeof(uint8_t) +
+               block_sizes.capacity() * sizeof(uint32_t) + block_scales.capacity() * sizeof(float) +
+               (gather_index.capacity() + scatter_index.capacity() + flip_masks.capacity() +
+                unrotate_masks.capacity()) *
+                   sizeof(uint32_t);
     }
 
     /**
@@ -148,12 +158,39 @@ class FhtBlockRotator {
 
   private:
     uint32_t num_dimensions;
+    std::vector<uint8_t> packed_signs;   // FHT_BLOCK_ROUNDS × num_dimensions signs, 8 per byte
     std::vector<uint32_t> block_sizes;   // Power-of-two blocks of num_dimensions, largest first
     std::vector<float> block_scales;     // 1 / sqrt(block size)
     std::vector<uint32_t> gather_index;  // (i * stride) mod num_dimensions
     std::vector<uint32_t> scatter_index; // Inverse of gather_index
     std::vector<uint32_t> flip_masks;    // FHT_BLOCK_ROUNDS × num_dimensions sign masks
     std::vector<uint32_t> unrotate_masks;
+
+    static void CheckDimensions(const uint32_t num_dimensions_) {
+        if (num_dimensions_ < FHT_BLOCK_MIN_DIMS || num_dimensions_ > FHT_BLOCK_MAX_DIMS ||
+            num_dimensions_ % FHT_BLOCK_DIM_MULTIPLE != 0) {
+            throw std::invalid_argument(
+                "FhtBlockRotator requires dimensionality to be a multiple of " +
+                std::to_string(FHT_BLOCK_DIM_MULTIPLE) + " in [" +
+                std::to_string(FHT_BLOCK_MIN_DIMS) + ", " + std::to_string(FHT_BLOCK_MAX_DIMS) +
+                "] (got " + std::to_string(num_dimensions_) + ")"
+            );
+        }
+    }
+
+    // RaBitQ-Library's signs: bit i % 8 of the top byte of mt19937 output (r * d + i) / 8
+    static std::vector<uint8_t> DrawPackedSigns(
+        const uint32_t num_dimensions_,
+        const uint32_t seed
+    ) {
+        CheckDimensions(num_dimensions_);
+        std::mt19937 gen(seed);
+        std::vector<uint8_t> signs(PackedSignsSize(num_dimensions_));
+        for (uint8_t& byte : signs) {
+            byte = static_cast<uint8_t>(gen() >> 24u);
+        }
+        return signs;
+    }
 
     const uint32_t* FlipMasks(const size_t round) const {
         return flip_masks.data() + round * num_dimensions;
