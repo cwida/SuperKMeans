@@ -239,6 +239,19 @@ TEST(FhtBlockRotatorTest, WrongPackedSignsThrow) {
     );
 }
 
+TEST(FhtBlockRotatorTest, InMemorySizeCountsItsArrays) {
+    for (const uint32_t d : {768u, 1536u}) {
+        SCOPED_TRACE("Testing d=" + std::to_string(d));
+        const skmeans::FhtBlockRotator rotator(d);
+        const size_t arrays = skmeans::FhtBlockRotator::PackedSignsSize(d) +
+                              2 * sizeof(uint32_t) * d +
+                              2 * skmeans::FHT_BLOCK_ROUNDS * d * sizeof(uint32_t);
+        const size_t expected = sizeof(skmeans::FhtBlockRotator) + arrays;
+        EXPECT_GE(rotator.GetInMemorySizeInBytes(), expected);
+        EXPECT_LE(rotator.GetInMemorySizeInBytes(), expected + 1024);
+    }
+}
+
 // With variances decaying as 1/(k+1) (as after PCA), every 64-dim output block gets close to its
 // 64/d share of the expected energy, as for a dense random rotation; ADSampling's partial
 // distances rely on it. Without the permutation between rounds, inputs stay in their own block.

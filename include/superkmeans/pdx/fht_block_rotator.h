@@ -88,6 +88,14 @@ class FhtBlockRotator {
 
     const std::vector<uint8_t>& GetPackedSigns() const { return packed_signs; }
 
+    size_t GetInMemorySizeInBytes() const {
+        return sizeof(*this) + packed_signs.capacity() * sizeof(uint8_t) +
+               block_sizes.capacity() * sizeof(uint32_t) + block_scales.capacity() * sizeof(float) +
+               (gather_index.capacity() + scatter_index.capacity() + flip_masks.capacity() +
+                unrotate_masks.capacity()) *
+                   sizeof(uint32_t);
+    }
+
     /**
      * @brief Rotates vectors. vectors and out_buffer are the same buffer or do not overlap.
      *
